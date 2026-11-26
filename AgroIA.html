@@ -1,0 +1,1564 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgroIA El Salvador · Simulador de Impacto Agrícola</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f7f5;
+      --surface: #ffffff;
+      --ink: #1a2e1f;
+      --muted: #5b6e60;
+      --green: #1b7a3d;
+      --green-light: #2e9e56;
+      --teal: #0f766e;
+      --amber: #d97706;
+      --red: #b91c1c;
+      --blue: #1d4ed8;
+      --border: #d9e2db;
+      --shadow: 0 4px 18px rgba(20, 50, 30, 0.08);
+      --radius: 14px;
+      --gap: 14px;
+      --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font); background: var(--bg); color: var(--ink);
+      min-height: 100vh; display: flex; flex-direction: column;
+    }
+    /* Header */
+    header {
+      background: linear-gradient(135deg, #0b3d1f 0%, #1b7a3d 60%, #2e9e56 100%);
+      color: #fff; padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 14px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+      position: sticky; top: 0; z-index: 1000;
+    }
+    .header-left { display: flex; flex-direction: column; align-items: flex-start; }
+    .header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    header h1 { font-size: 1.4rem; font-weight: 700; letter-spacing: -0.3px; line-height: 1.15; }
+    header h1 span { color: #a7f3d0; }
+    header .subtitle { font-size: 0.78rem; opacity: 0.85; font-weight: 400; margin-top: 2px; }
+    .powered-by {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-size: 0.65rem; font-weight: 700; letter-spacing: 1.4px;
+      text-transform: uppercase; color: #bbf7d0; margin-bottom: 4px;
+      animation: powerGlow 4.2s ease-in-out infinite; user-select: none;
+    }
+    .power-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: #10b981; animation: powerDot 4.2s ease-in-out infinite;
+    }
+    @keyframes powerGlow {
+      0%, 100% { opacity: 0.32; text-shadow: none; }
+      50%      { opacity: 1;    text-shadow: 0 0 10px rgba(167,243,208,0.7), 0 0 18px rgba(167,243,208,0.35); }
+    }
+    @keyframes powerDot {
+      0%, 100% { opacity: 0.28; box-shadow: 0 0 2px #10b981; }
+      50%      { opacity: 1;    box-shadow: 0 0 10px #10b981, 0 0 22px #10b981; }
+    }
+    .header-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+    .header-badge {
+      background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.25);
+      padding: 4px 11px; border-radius: 20px; font-size: 0.68rem;
+      font-weight: 500; backdrop-filter: blur(4px);
+    }
+    .hdr-btn {
+      background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3);
+      color: #fff; border-radius: 20px; padding: 6px 14px;
+      font-size: 0.75rem; font-weight: 600; cursor: pointer;
+      transition: background 0.2s, transform 0.15s;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .hdr-btn:hover { background: rgba(255,255,255,0.28); transform: translateY(-1px); }
+    .hdr-btn:active { transform: scale(0.97); }
+    .hdr-btn.primary {
+      background: rgba(167,243,208,0.28);
+      border-color: rgba(167,243,208,0.55);
+    }
+    .hdr-btn.primary:hover { background: rgba(167,243,208,0.42); }
+
+    /* Layout */
+    .app-grid {
+      display: grid; grid-template-columns: 270px 1fr 330px;
+      gap: var(--gap); padding: var(--gap); flex: 1; align-items: stretch;
+    }
+    @media (max-width: 1280px) { .app-grid { grid-template-columns: 250px 1fr 300px; } }
+    @media (max-width: 1080px) {
+      .app-grid { grid-template-columns: 240px 1fr; }
+      .right-panel { grid-column: 1 / -1; }
+    }
+    @media (max-width: 780px) { .app-grid { grid-template-columns: 1fr; } }
+
+    /* Cards */
+    .card {
+      background: var(--surface); border-radius: var(--radius);
+      border: 1px solid var(--border); box-shadow: var(--shadow); padding: 14px 16px;
+    }
+    .card h2 {
+      font-size: 0.88rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.5px; color: var(--green); margin-bottom: 10px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .card h2::before {
+      content: ''; width: 4px; height: 15px;
+      background: var(--green); border-radius: 2px;
+    }
+
+    /* Sidebar */
+    .sidebar { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+    .control-group { margin-bottom: 10px; }
+    .control-group:last-child { margin-bottom: 0; }
+    .control-group label {
+      display: block; font-size: 0.7rem; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3px;
+    }
+    .control-group select {
+      width: 100%; padding: 7px 10px; border: 1px solid var(--border);
+      border-radius: 8px; font-size: 0.82rem; background: #fafcfb;
+      color: var(--ink); outline: none; transition: border 0.2s, box-shadow 0.2s;
+    }
+    .control-group select:focus {
+      border-color: var(--green-light);
+      box-shadow: 0 0 0 3px rgba(46,158,86,0.15);
+    }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .btn {
+      border: none; border-radius: 8px; padding: 8px 13px;
+      font-size: 0.78rem; font-weight: 600; cursor: pointer;
+      transition: transform 0.1s, box-shadow 0.2s, background 0.2s;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .btn-primary { background: var(--green); color: #fff; flex: 1; }
+    .btn-primary:hover { background: #145f2f; box-shadow: 0 4px 12px rgba(27,122,61,0.3); }
+    .btn-primary:disabled { opacity: 0.65; cursor: wait; }
+    .btn-secondary { background: #e8f0ea; color: var(--green); }
+    .btn-secondary:hover { background: #d5e6da; }
+    .btn-scenario {
+      background: #f0f5f1; color: var(--teal);
+      border: 1px solid #c8ddd0; font-size: 0.7rem;
+      padding: 5px 10px; border-radius: 20px;
+    }
+    .btn-scenario:hover { background: #e0ede4; }
+
+    /* Columna central */
+    .main-column {
+      display: flex; flex-direction: column; gap: var(--gap);
+      min-width: 0; min-height: 0;
+    }
+    .map-wrap {
+      position: relative; border-radius: var(--radius); overflow: hidden;
+      border: 1px solid var(--border); box-shadow: var(--shadow);
+      background: #dfe9e1; height: clamp(300px, 36vh, 380px); min-height: 300px;
+      flex: 0 0 auto;
+    }
+    #map { width: 100%; height: 100%; }
+    @media (max-width: 780px) { .map-wrap { height: 260px; min-height: 260px; } }
+    .map-overlay {
+      position: absolute; top: 10px; left: 10px;
+      background: rgba(255,255,255,0.94); backdrop-filter: blur(6px);
+      border-radius: 9px; padding: 6px 12px;
+      font-size: 0.72rem; color: var(--muted); z-index: 500;
+      border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      max-width: calc(100% - 20px);
+    }
+    .map-overlay strong { color: var(--ink); }
+    .map-legend {
+      position: absolute; bottom: 12px; left: 10px; right: 10px;
+      background: rgba(255,255,255,0.95); backdrop-filter: blur(6px);
+      border-radius: 9px; padding: 7px 10px; font-size: 0.66rem;
+      z-index: 500; border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .legend-title {
+      font-size: 0.58rem; font-weight: 700; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .legend-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+    .legend-chip {
+      font-size: 0.6rem; font-weight: 700; color: #fff;
+      padding: 2px 8px; border-radius: 10px;
+      letter-spacing: 0.2px; white-space: nowrap;
+    }
+    .legend-counts {
+      font-size: 0.6rem; color: var(--muted); margin-top: 1px;
+    }
+    /* Tarjeta pequeña de análisis */
+    .analysis-teaser { flex: 0 0 auto; }
+    .analysis-teaser .teaser-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 8px;
+    }
+    .analysis-teaser .teaser-header h2 { margin-bottom: 0; }
+    .btn-analysis {
+      background: var(--green); color: #fff;
+      padding: 6px 14px; font-size: 0.75rem; border-radius: 8px;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .btn-analysis:hover { background: #145f2f; box-shadow: 0 4px 12px rgba(27,122,61,0.3); }
+    .teaser-body {
+      font-size: 0.78rem; line-height: 1.5; color: var(--muted);
+    }
+    .teaser-body strong { color: var(--ink); }
+
+    /* Panel derecho */
+    .right-panel { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .kpi {
+      background: #f8fbf9; border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 11px; transition: background 0.3s;
+    }
+    .kpi.updated { animation: kpiFlash 0.9s ease; }
+    @keyframes kpiFlash {
+      0%   { background: #f8fbf9; }
+      30%  { background: #d9f0e0; box-shadow: 0 0 0 2px rgba(46,158,86,0.35); }
+      100% { background: #f8fbf9; }
+    }
+    .kpi .kpi-label { font-size: 0.62rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi .kpi-value { font-size: 1.25rem; font-weight: 700; color: var(--ink); line-height: 1.2; margin-top: 1px; }
+    .kpi .kpi-value.negative { color: var(--red); }
+    .kpi .kpi-value.positive { color: var(--green); }
+    .kpi .kpi-sub { font-size: 0.62rem; color: var(--muted); margin-top: 1px; }
+    .ai-insight {
+      background: linear-gradient(135deg, #eef7f1, #e3f2e8);
+      border-left: 4px solid var(--green); border-radius: 8px;
+      padding: 9px 11px; font-size: 0.78rem; line-height: 1.5;
+      color: #1a3d26; margin-bottom: 7px;
+    }
+    .ai-insight:last-child { margin-bottom: 0; }
+    .ai-insight .tag {
+      display: inline-block; background: var(--green); color: #fff;
+      font-size: 0.58rem; padding: 1px 8px; border-radius: 10px;
+      font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3px;
+    }
+    .ai-insight .highlight { font-weight: 700; color: var(--teal); }
+    .trace-chain { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 6px 0; }
+    .trace-step {
+      background: #e8f0ea; border-radius: 20px; padding: 3px 9px;
+      font-size: 0.63rem; font-weight: 600; color: var(--green);
+      display: flex; align-items: center; gap: 3px;
+    }
+    .trace-step.active { background: var(--green); color: #fff; }
+    .trace-arrow { color: var(--muted); font-size: 0.68rem; }
+    .trace-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #f0fdf4; border: 1px solid #bbf7d0;
+      color: #166534; padding: 2px 7px; border-radius: 6px;
+      font-size: 0.62rem; font-weight: 600;
+    }
+    .chart-container { position: relative; height: 140px; margin-top: 2px; }
+    .chart-container.small { height: 118px; }
+    .chart-container.bar-tall { height: 230px; }
+
+    /* Franja inferior */
+    .bottom-section {
+      grid-column: 1 / -1;
+      display: grid; grid-template-columns: 1fr 1.5fr; gap: var(--gap);
+    }
+    @media (max-width: 1000px) { .bottom-section { grid-template-columns: 1fr; } }
+
+    /* Tabla */
+    .data-table { width: 100%; border-collapse: collapse; font-size: 0.7rem; }
+    .data-table th {
+      text-align: left; padding: 6px 8px; border-bottom: 2px solid var(--border);
+      color: var(--muted); font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.3px; font-size: 0.6rem;
+    }
+    .data-table td { padding: 5px 8px; border-bottom: 1px solid #eef2ef; }
+    .data-table tr:hover { background: #f8fbf9; }
+    .data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .data-table .positive { color: var(--green); font-weight: 700; }
+    .data-table .negative { color: var(--red); font-weight: 700; }
+    .badge-risk { padding: 2px 6px; border-radius: 4px; font-size: 0.6rem; font-weight: 700; color: #fff; }
+
+    /* Loading */
+    .loading-overlay {
+      position: absolute; inset: 0; background: rgba(255,255,255,0.85);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 999; border-radius: var(--radius);
+      font-size: 0.82rem; color: var(--muted); gap: 10px;
+    }
+    .spinner {
+      width: 22px; height: 22px; border: 3px solid #d1e7d8;
+      border-top-color: var(--green); border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Modales */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(10, 30, 20, 0.62);
+      backdrop-filter: blur(4px); z-index: 5000;
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px; animation: fadeIn 0.2s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .modal-card {
+      background: #fff; border-radius: 16px; max-width: 580px; width: 100%;
+      max-height: 85vh; overflow-y: auto; padding: 28px; position: relative;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+      animation: slideUp 0.25s ease;
+    }
+    .modal-card.wide { max-width: 760px; }
+    @keyframes slideUp {
+      from { transform: translateY(24px); opacity: 0; }
+      to   { transform: translateY(0); opacity: 1; }
+    }
+    .modal-close {
+      position: absolute; top: 12px; right: 16px;
+      background: #f0f5f1; border: none; width: 32px; height: 32px;
+      border-radius: 50%; font-size: 1.25rem; line-height: 1;
+      cursor: pointer; color: var(--muted); transition: background 0.15s;
+      z-index: 2;
+    }
+    .modal-close:hover { background: #e0ede4; color: var(--ink); }
+    .modal-card h2 {
+      color: var(--green); margin-bottom: 12px; font-size: 1.1rem;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .modal-card h3 {
+      color: var(--ink); margin: 16px 0 6px; font-size: 0.85rem;
+      text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    .modal-card p, .modal-card li { font-size: 0.83rem; line-height: 1.55; color: #3a4a3f; }
+    .modal-card ul { padding-left: 20px; margin: 5px 0; }
+    .modal-card li { margin-bottom: 4px; }
+    .modal-card kbd {
+      background: #f0f5f1; border: 1px solid var(--border);
+      border-bottom-width: 2px; border-radius: 4px;
+      padding: 1px 6px; font-family: monospace; font-size: 0.75rem; color: var(--ink);
+    }
+    .modal-copyright {
+      margin-top: 22px; padding-top: 16px;
+      border-top: 1px dashed var(--border);
+      text-align: center; font-size: 0.8rem;
+      color: var(--muted); line-height: 1.6;
+    }
+    .modal-copyright strong { color: var(--green); }
+    .modal-copyright .itcpo {
+      display: inline-block; margin-top: 4px;
+      background: #e0f2fe; color: #0369a1;
+      padding: 2px 10px; border-radius: 12px;
+      font-size: 0.7rem; font-weight: 700; letter-spacing: 0.5px;
+    }
+
+    /* Análisis tabs */
+    .analysis-tabs {
+      display: flex; gap: 4px; border-bottom: 2px solid var(--border);
+      margin-bottom: 16px; overflow-x: auto; padding-bottom: 0;
+      position: sticky; top: 0; background: #fff; z-index: 1;
+      margin-top: -4px; padding-top: 4px;
+    }
+    .analysis-tab {
+      background: none; border: none; padding: 8px 14px;
+      font-size: 0.8rem; font-weight: 600; color: var(--muted);
+      cursor: pointer; border-radius: 8px 8px 0 0;
+      white-space: nowrap; transition: background 0.15s, color 0.15s;
+      border-bottom: 3px solid transparent; margin-bottom: -2px;
+    }
+    .analysis-tab:hover { background: #f0f5f1; color: var(--green); }
+    .analysis-tab.active {
+      color: var(--green); border-bottom-color: var(--green);
+      background: #f0f5f1;
+    }
+    .analysis-panel { display: none; }
+    .analysis-panel.active { display: block; animation: fadeIn 0.2s ease; }
+
+    /* Severity groups in analysis */
+    .severity-group {
+      border-radius: 10px; overflow: hidden;
+      margin-bottom: 12px; border: 1px solid var(--border);
+    }
+    .severity-header {
+      padding: 8px 12px; font-size: 0.8rem; font-weight: 700;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .severity-list {
+      padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px;
+      background: #fbfdfb;
+    }
+    .severity-chip {
+      font-size: 0.7rem; font-weight: 600;
+      padding: 3px 9px; border-radius: 10px; border: 1px solid;
+    }
+
+    /* Regional cards */
+    .region-card {
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 10px;
+      background: #fbfdfb;
+    }
+    .region-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .region-name { font-weight: 700; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; }
+    .region-delta { font-weight: 800; font-size: 0.9rem; }
+    .region-meta { font-size: 0.72rem; color: var(--muted); line-height: 1.4; }
+
+    /* Recommendation cards */
+    .rec-card {
+      background: linear-gradient(135deg, #f0f9f2, #e8f5ec);
+      border-left: 3px solid var(--green); border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 8px;
+      font-size: 0.8rem; line-height: 1.5;
+    }
+    .rec-card .rec-title {
+      font-weight: 700; color: var(--green); font-size: 0.72rem;
+      text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 3px;
+    }
+
+    /* Trazabilidad extendida */
+    .trace-timeline { position: relative; padding-left: 24px; margin: 12px 0; }
+    .trace-timeline::before {
+      content: ''; position: absolute; left: 8px; top: 4px; bottom: 4px;
+      width: 2px; background: linear-gradient(var(--green), var(--teal));
+      border-radius: 2px;
+    }
+    .trace-item { position: relative; margin-bottom: 14px; }
+    .trace-item::before {
+      content: ''; position: absolute; left: -21px; top: 3px;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #fff; border: 2.5px solid var(--green);
+      box-shadow: 0 0 0 3px #fff;
+    }
+    .trace-item.done::before { background: var(--green); }
+    .trace-item-title { font-weight: 700; font-size: 0.82rem; color: var(--ink); }
+    .trace-item-detail { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    /* Footer */
+    footer {
+      text-align: center; padding: 12px 16px; font-size: 0.7rem;
+      color: var(--muted); border-top: 1px solid var(--border);
+      background: #fff; display: flex; flex-direction: column; gap: 3px;
+    }
+    .footer-copyright {
+      font-weight: 600; color: var(--green); font-size: 0.72rem; letter-spacing: 0.3px;
+    }
+    .footer-copyright .dot { color: var(--muted); margin: 0 4px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <div class="powered-by"><span class="power-dot"></span>⚡ Powered by ITCPO</div>
+    <h1>Agro<span>IA</span> El Salvador</h1>
+    <div class="subtitle">Simulador de impacto en cultivos · Análisis, trazabilidad e interpretación de datos con IA</div>
+  </div>
+  <div class="header-right">
+    <div class="header-badges">
+      <span class="header-badge">🌱 BCR / MAG</span>
+      <span class="header-badge">🛰️ IA + Sensores</span>
+    </div>
+    <button class="hdr-btn primary" onclick="openAnalysis()" aria-label="Abrir análisis detallado">
+      <span>📊</span> Análisis
+    </button>
+    <button class="hdr-btn" onclick="openHelp()" aria-label="Abrir ayuda y créditos">
+      <span>?</span> Ayuda
+    </button>
+  </div>
+</header>
+
+<div class="app-grid">
+
+  <!-- ================= SIDEBAR ================= -->
+  <aside class="sidebar">
+    <div class="card">
+      <h2>Parámetros del escenario</h2>
+
+      <div class="control-group">
+        <label for="deptSelect">Departamento</label>
+        <select id="deptSelect" aria-label="Seleccionar departamento"></select>
+      </div>
+
+      <div class="control-group">
+        <label for="cropSelect">Cultivo</label>
+        <select id="cropSelect" aria-label="Seleccionar cultivo">
+          <option value="maiz">🌽 Maíz</option>
+          <option value="frijol">🫘 Frijol</option>
+          <option value="cafe">☕ Café</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="terrainSelect">Terreno</label>
+        <select id="terrainSelect" aria-label="Tipo de terreno">
+          <option value="flat">Plano / valle</option>
+          <option value="hilly" selected>Ondulado / laderas</option>
+          <option value="mountainous">Montañoso</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="seedSelect">Semilla</label>
+        <select id="seedSelect" aria-label="Tipo de semilla">
+          <option value="criolla">Criolla / local</option>
+          <option value="improved">Mejorada</option>
+          <option value="hybrid" selected>Híbrida</option>
+          <option value="transgenic">Transgénica</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="rainfallSelect">Régimen de lluvia</label>
+        <select id="rainfallSelect" aria-label="Régimen de lluvia">
+          <option value="deficit">Déficit / sequía</option>
+          <option value="normal" selected>Normal</option>
+          <option value="excess">Exceso / inundación</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="pestSelect">Presión de plagas</label>
+        <select id="pestSelect" aria-label="Presión de plagas">
+          <option value="low">Baja</option>
+          <option value="medium" selected>Media</option>
+          <option value="high">Alta (roya, broca, etc.)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="soilSelect">Calidad del suelo</label>
+        <select id="soilSelect" aria-label="Calidad del suelo">
+          <option value="degraded">Degradado</option>
+          <option value="average" selected>Promedio</option>
+          <option value="fertile">Fértil</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="irrigationSelect">Riego</label>
+        <select id="irrigationSelect" aria-label="Tipo de riego">
+          <option value="none" selected>Sin riego (secano)</option>
+          <option value="supplemental">Suplementario</option>
+          <option value="full">Riego completo</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="fertSelect">Fertilización</label>
+        <select id="fertSelect" aria-label="Nivel de fertilización">
+          <option value="none">Ninguna</option>
+          <option value="low">Baja</option>
+          <option value="optimal" selected>Óptima</option>
+          <option value="excessive">Excesiva</option>
+        </select>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary" id="runBtn" aria-label="Ejecutar simulación">⚡ Simular impacto</button>
+        <button class="btn btn-secondary" id="resetBtn" aria-label="Restablecer valores">↺</button>
+      </div>
+
+      <div style="margin-top:10px;">
+        <div style="font-size:0.62rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:5px;">Escenarios rápidos</div>
+        <div class="btn-row">
+          <button class="btn btn-scenario" data-scenario="drought">🌵 Sequía</button>
+          <button class="btn btn-scenario" data-scenario="pest">🐛 Plaga</button>
+          <button class="btn btn-scenario" data-scenario="optimal">🌟 Óptimo</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Confianza del modelo IA</h2>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="font-size:1.9rem;font-weight:800;color:var(--green);" id="aiConfidence">94%</div>
+        <div style="font-size:0.7rem;color:var(--muted);line-height:1.4;">
+          Precisión basada en series históricas, imágenes satelitales y datos de campo.
+        </div>
+      </div>
+      <div style="margin-top:8px;height:8px;background:#e5efe8;border-radius:4px;overflow:hidden;">
+        <div id="confidenceBar" style="height:100%;width:94%;background:linear-gradient(90deg,var(--green-light),var(--green));border-radius:4px;transition:width 0.6s;"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= COLUMNA CENTRAL ================= -->
+  <main class="main-column">
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="map-overlay">
+        <strong>Mapa de severidad</strong> · <span id="mapSummary">Analizando…</span>
+      </div>
+      <div class="map-legend">
+        <div class="legend-title">Nivel de severidad por departamento</div>
+        <div class="legend-chips">
+          <span class="legend-chip" style="background:#7f1d1d;">Crítico</span>
+          <span class="legend-chip" style="background:#dc2626;">Alto</span>
+          <span class="legend-chip" style="background:#f59e0b;">Medio</span>
+          <span class="legend-chip" style="background:#84cc16;">Bajo</span>
+          <span class="legend-chip" style="background:#15803d;">Óptimo</span>
+        </div>
+        <div class="legend-counts" id="legendCounts"></div>
+      </div>
+      <div class="loading-overlay" id="mapLoading">
+        <div class="spinner"></div>
+        Cargando límites departamentales…
+      </div>
+    </div>
+
+    <div class="card analysis-teaser">
+      <div class="teaser-header">
+        <h2>📊 Análisis inteligente</h2>
+        <button class="btn btn-analysis" onclick="openAnalysis()">Ver completo →</button>
+      </div>
+      <div class="teaser-body" id="teaserSummary">
+        La IA evalúa <strong>7 factores</strong> en los <strong>14 departamentos</strong> y detecta severidades diferenciadas por región.
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= PANEL DERECHO ================= -->
+  <aside class="right-panel">
+
+    <div class="card">
+      <h2>Indicadores clave</h2>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Rendimiento</div>
+          <div class="kpi-value" id="kpiYield">—</div>
+          <div class="kpi-sub" id="kpiYieldSub">qq / manzana</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Variación vs. base</div>
+          <div class="kpi-value" id="kpiDelta">—</div>
+          <div class="kpi-sub" id="kpiDeltaSub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Producción</div>
+          <div class="kpi-value" id="kpiProduction">—</div>
+          <div class="kpi-sub" id="kpiProductionSub">quintales</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Ingreso bruto</div>
+          <div class="kpi-value" id="kpiRevenue">—</div>
+          <div class="kpi-sub" id="kpiRevenueSub">USD</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🤖 Insights de IA</h2>
+      <div id="aiInsights">
+        <div class="ai-insight">
+          <span class="tag">Listo</span>
+          Ajusta los parámetros y pulsa <span class="highlight">Simular impacto</span> para que la IA interprete los datos.
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🔍 Trazabilidad</h2>
+      <div style="font-size:0.68rem;color:var(--muted);margin-bottom:5px;">Lote verificado por IA</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+        <div style="width:40px;height:40px;background:repeating-conic-gradient(#1b7a3d 0% 25%, #fff 0% 50%) 0 0/9px 9px;border-radius:6px;border:1px solid var(--border);"></div>
+        <div>
+          <div style="font-weight:700;font-size:0.78rem;" id="lotId">SV-MAIZ-2025-0842</div>
+          <div style="font-size:0.63rem;color:var(--muted);" id="lotOrigin">Origen: Ahuachapán</div>
+        </div>
+      </div>
+      <div class="trace-chain">
+        <span class="trace-step active">🌱 Finca</span>
+        <span class="trace-arrow">→</span>
+        <span class="trace-step">📦 Acopio</span>
+        <span class="trace-arrow">→</span>
+        <span class="trace-step">🏭 Proceso</span>
+        <span class="trace-arrow">→</span>
+        <span class="trace-step">🚚 Dist.</span>
+        <span class="trace-arrow">→</span>
+        <span class="trace-step">🛒 Mercado</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <span class="trace-badge">✅ Calidad: 98%</span>
+        <span class="trace-badge">📍 Geocerca OK</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Factores de impacto</h2>
+      <div class="chart-container small"><canvas id="radarChart"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h2>Composición del riesgo</h2>
+      <div class="chart-container small"><canvas id="doughnutChart"></canvas></div>
+    </div>
+
+  </aside>
+
+  <!-- ================= FRANJA INFERIOR ================= -->
+  <div class="bottom-section">
+    <div class="card">
+      <h2>Comparación por departamento</h2>
+      <div class="chart-container bar-tall"><canvas id="barChart"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h2>Tabla de datos simulados</h2>
+      <div style="overflow-x:auto; max-height: 260px; overflow-y:auto;">
+        <table class="data-table" id="dataTable">
+          <thead>
+            <tr>
+              <th>Departamento</th>
+              <th class="num">Área (mz)</th>
+              <th class="num">Base</th>
+              <th class="num">Simulado</th>
+              <th class="num">Δ %</th>
+              <th>Severidad</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  <div>Simulador educativo · Datos base: V Censo Agropecuario y de Pesca 2025 (BCR), MAG, CENTA, SNET. Los resultados son estimaciones paramétricas con fines demostrativos.</div>
+  <div class="footer-copyright">
+    © 2026 <strong>Ma. Carlos Alfredo Castillo Flores</strong>
+    <span class="dot">·</span> ITCPO
+    <span class="dot">·</span> Todos los derechos reservados
+  </div>
+</footer>
+
+<!-- ================= MODAL AYUDA ================= -->
+<div id="helpModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="modal-card">
+    <button class="modal-close" onclick="closeHelp()" aria-label="Cerrar ayuda">&times;</button>
+    <h2 id="helpTitle">📘 Ayuda · AgroIA El Salvador</h2>
+    <p>Simulador interactivo que demuestra cómo la <strong>Inteligencia Artificial</strong> analiza, traza e interpreta datos agrícolas para estimar el impacto en cultivos de <em>maíz</em>, <em>frijol</em> y <em>café</em> en los 14 departamentos de El Salvador.</p>
+
+    <h3>¿Cómo usar el simulador?</h3>
+    <ul>
+      <li>Selecciona un <strong>departamento</strong> y un <strong>cultivo</strong>.</li>
+      <li>Ajusta los parámetros: <em>terreno, semilla, lluvia, plagas, suelo, riego y fertilización</em>.</li>
+      <li>Pulsa <strong>⚡ Simular impacto</strong> para ver los resultados actualizados.</li>
+      <li>Haz clic directamente sobre cualquier departamento en el <strong>mapa</strong> para simularlo.</li>
+      <li>El color del mapa indica la <strong>severidad</strong> (Crítico → Óptimo).</li>
+      <li>Pulsa <strong>📊 Análisis</strong> para abrir el panel detallado con alertas, regiones y recomendaciones.</li>
+    </ul>
+
+    <h3>Atajos de teclado</h3>
+    <ul>
+      <li><kbd>Esc</kbd> — Cierra la ventana activa.</li>
+      <li><kbd>Enter</kbd> — Ejecuta la simulación (con foco en el botón).</li>
+    </ul>
+
+    <div class="modal-copyright">
+      © 2026 <strong>Ma. Carlos Alfredo Castillo Flores</strong><br>
+      <span class="itcpo">ITCPO</span><br>
+      <span style="font-size:0.72rem;">Todos los derechos reservados · Uso educativo y demostrativo</span>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL ANÁLISIS ================= -->
+<div id="analysisModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="analysisTitle">
+  <div class="modal-card wide">
+    <button class="modal-close" onclick="closeAnalysis()" aria-label="Cerrar análisis">&times;</button>
+    <h2 id="analysisTitle">📊 Análisis detallado con IA</h2>
+
+    <div class="analysis-tabs" role="tablist">
+      <button class="analysis-tab active" data-tab="method" role="tab">Metodología</button>
+      <button class="analysis-tab" data-tab="severity" role="tab">Alertas</button>
+      <button class="analysis-tab" data-tab="regional" role="tab">Regiones</button>
+      <button class="analysis-tab" data-tab="recs" role="tab">Recomendaciones</button>
+      <button class="analysis-tab" data-tab="trace" role="tab">Trazabilidad</button>
+    </div>
+
+    <div id="tab-method" class="analysis-panel active"></div>
+    <div id="tab-severity" class="analysis-panel"></div>
+    <div id="tab-regional" class="analysis-panel"></div>
+    <div id="tab-recs" class="analysis-panel"></div>
+    <div id="tab-trace" class="analysis-panel"></div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   1. DATOS BASE
+   ===================================================================== */
+const DEPARTMENTS = {
+  'Ahuachapán':   { area: 35324, baseYield: 38.0, rainRisk: 0.60, soil: 0.65, lat: 13.9167, lng: -89.8500 },
+  'Santa Ana':    { area: 29834, baseYield: 38.6, rainRisk: 0.55, soil: 0.70, lat: 13.9833, lng: -89.5667 },
+  'Sonsonate':    { area: 24129, baseYield: 36.2, rainRisk: 0.50, soil: 0.60, lat: 13.7167, lng: -89.7167 },
+  'Chalatenango': { area: 20000, baseYield: 35.0, rainRisk: 0.65, soil: 0.50, lat: 14.0333, lng: -88.9333 },
+  'La Libertad':  { area: 25532, baseYield: 37.2, rainRisk: 0.50, soil: 0.60, lat: 13.4833, lng: -89.3167 },
+  'San Salvador': { area: 12000, baseYield: 36.0, rainRisk: 0.50, soil: 0.55, lat: 13.7000, lng: -89.2000 },
+  'Cuscatlán':    { area: 15000, baseYield: 36.5, rainRisk: 0.55, soil: 0.60, lat: 13.7167, lng: -88.9333 },
+  'La Paz':       { area: 18000, baseYield: 36.0, rainRisk: 0.60, soil: 0.55, lat: 13.4667, lng: -88.1667 },
+  'Cabañas':      { area: 16000, baseYield: 35.0, rainRisk: 0.65, soil: 0.50, lat: 13.8667, lng: -88.7000 },
+  'San Vicente':  { area: 17000, baseYield: 35.5, rainRisk: 0.60, soil: 0.55, lat: 13.6333, lng: -88.8000 },
+  'Usulután':     { area: 25954, baseYield: 34.5, rainRisk: 0.70, soil: 0.50, lat: 13.3500, lng: -88.4500 },
+  'San Miguel':   { area: 22000, baseYield: 34.0, rainRisk: 0.75, soil: 0.50, lat: 13.4833, lng: -88.1833 },
+  'Morazán':      { area: 18000, baseYield: 33.5, rainRisk: 0.80, soil: 0.45, lat: 13.7833, lng: -88.1000 },
+  'La Unión':     { area: 23673, baseYield: 33.0, rainRisk: 0.80, soil: 0.45, lat: 13.3333, lng: -87.8500 }
+};
+
+/* Vulnerabilidad regional — clave para que el escenario afecte distinto a cada zona */
+const REGIONS_DEF = {
+  costa:    { label: 'Costa',             depts: ['Sonsonate','La Libertad','La Paz','Usulután','San Miguel','La Unión'], color: '#0284c7', icon: '🌊' },
+  montana:  { label: 'Montaña',           depts: ['Chalatenango','Cabañas','Morazán'], color: '#7c3aed', icon: '⛰️' },
+  cafetal:  { label: 'Cafetalera',        depts: ['Ahuachapán','Santa Ana','Sonsonate','La Libertad'], color: '#b45309', icon: '☕' },
+  central:  { label: 'Planicie central',  depts: ['San Salvador','Cuscatlán','San Vicente'], color: '#059669', icon: '🌾' }
+};
+
+/* Multiplicadores de vulnerabilidad según escenario y región */
+function regionModifier(deptName, rainfall, pest, crop) {
+  let mod = 1.0;
+  const inReg = r => REGIONS_DEF[r].depts.includes(deptName);
+
+  if (rainfall === 'deficit') {
+    if (inReg('costa'))   mod *= 0.70;
+    if (inReg('central')) mod *= 0.82;
+    if (inReg('montana')) mod *= 0.90;
+  }
+  if (rainfall === 'excess') {
+    if (inReg('montana')) mod *= 0.66;
+    if (inReg('central')) mod *= 0.80;
+    if (inReg('costa'))   mod *= 0.92;
+  }
+  if (pest === 'high') {
+    if (crop === 'cafe' && inReg('cafetal')) mod *= 0.58;
+    if (crop === 'maiz' && inReg('central')) mod *= 0.80;
+    if (crop === 'frijol') mod *= 0.88;
+  }
+  return mod;
+}
+
+const TERRAIN_F = { flat: 1.00, hilly: 0.92, mountainous: 0.78 };
+const SEED_F    = { criolla: 0.80, improved: 1.00, hybrid: 1.15, transgenic: 1.20 };
+const RAIN_F    = { deficit: 0.60, normal: 1.00, excess: 0.85 };
+const PEST_F    = { low: 1.00, medium: 0.85, high: 0.60 };
+const SOIL_F    = { degraded: 0.70, average: 1.00, fertile: 1.20 };
+const IRRIG_F   = { none: 1.00, supplemental: 1.15, full: 1.30 };
+const FERT_F    = { none: 0.70, low: 0.90, optimal: 1.10, excessive: 1.00 };
+const PRICE     = { maiz: 20, frijol: 65, cafe: 180 };
+
+/* Severidad */
+const SEVERITY_META = {
+  critical: { key: 'critical', label: 'Crítico',  color: '#7f1d1d', bg: '#fee2e2', icon: '🔴' },
+  high:     { key: 'high',     label: 'Alto',     color: '#dc2626', bg: '#fecaca', icon: '🟠' },
+  medium:   { key: 'medium',   label: 'Medio',    color: '#f59e0b', bg: '#fef3c7', icon: '🟡' },
+  low:      { key: 'low',      label: 'Bajo',     color: '#84cc16', bg: '#ecfccb', icon: '🟢' },
+  optimal:  { key: 'optimal',  label: 'Óptimo',   color: '#15803d', bg: '#bbf7d0', icon: '🌟' }
+};
+
+function getSeverity(ratio) {
+  if (ratio < 0.55) return 'critical';
+  if (ratio < 0.75) return 'high';
+  if (ratio < 0.90) return 'medium';
+  if (ratio < 1.05) return 'low';
+  return 'optimal';
+}
+function severityColor(ratio) { return SEVERITY_META[getSeverity(ratio)].color; }
+
+/* =====================================================================
+   2. ESTADO GLOBAL
+   ===================================================================== */
+let map, geoLayer, markersLayer;
+let charts = {};
+let currentSim = null;
+let currentParams = null;
+let currentDept = null;
+let currentCrop = null;
+let geoDataLoaded = false;
+let simRunning = false;
+const $ = id => document.getElementById(id);
+
+/* =====================================================================
+   3. INICIALIZACIÓN
+   ===================================================================== */
+document.addEventListener('DOMContentLoaded', () => {
+  populateDeptSelect();
+  initMap();
+  initCharts();
+  bindEvents();
+  bindTabs();
+  setTimeout(() => runSimulation(), 900);
+});
+
+function populateDeptSelect() {
+  const sel = $('deptSelect');
+  Object.keys(DEPARTMENTS).sort().forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d; opt.textContent = d;
+    sel.appendChild(opt);
+  });
+}
+
+/* =====================================================================
+   4. MODALES
+   ===================================================================== */
+function openHelp() {
+  $('helpModal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  $('helpModal').querySelector('.modal-close').focus();
+}
+function closeHelp() {
+  $('helpModal').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+function openAnalysis() {
+  if (!currentSim) {
+    runSimulation();
+    setTimeout(() => { if (currentSim) openAnalysis(); }, 500);
+    return;
+  }
+  renderAnalysis();
+  $('analysisModal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+function closeAnalysis() {
+  $('analysisModal').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (!$('helpModal').classList.contains('hidden')) closeHelp();
+    else if (!$('analysisModal').classList.contains('hidden')) closeAnalysis();
+  }
+});
+document.addEventListener('DOMContentLoaded', () => {
+  ['helpModal','analysisModal'].forEach(id => {
+    $(id).addEventListener('click', e => {
+      if (e.target.id === id) {
+        if (id === 'helpModal') closeHelp(); else closeAnalysis();
+      }
+    });
+  });
+});
+
+function bindTabs() {
+  document.querySelectorAll('.analysis-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.analysis-tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.analysis-panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      $('tab-' + tab.dataset.tab).classList.add('active');
+    });
+  });
+}
+
+/* =====================================================================
+   5. MAPA
+   ===================================================================== */
+function initMap() {
+  map = L.map('map', { zoomControl: true, scrollWheelZoom: true }).setView([13.65, -88.9], 8);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap', maxZoom: 18
+  }).addTo(map);
+  loadGeoJSON();
+}
+
+async function loadGeoJSON() {
+  try {
+    const apiRes = await fetch('https://www.geoboundaries.org/api/current/gbOpen/SLV/ADM1/');
+    const apiData = await apiRes.json();
+    const url = apiData.gjDownloadURL || apiData.simplifiedGeometryGeoJSON;
+    if (!url) throw new Error('No GeoJSON URL');
+    const geoRes = await fetch(url);
+    const geojson = await geoRes.json();
+
+    geoLayer = L.geoJSON(geojson, {
+      style: () => ({ fillColor: '#a3c9b0', weight: 1.2, opacity: 1, color: '#ffffff', fillOpacity: 0.75 }),
+      onEachFeature: (feature, layer) => {
+        const name = feature.properties.shapeName || feature.properties.NAME_1 || 'Departamento';
+        layer.bindPopup(`<strong>${name}</strong><br>Haz clic para simular`);
+        layer.on('click', () => {
+          const dept = findDeptName(name);
+          if (dept) { $('deptSelect').value = dept; runSimulation(); }
+        });
+      }
+    }).addTo(map);
+
+    map.fitBounds(geoLayer.getBounds(), { padding: [15, 15] });
+    geoDataLoaded = true;
+    $('mapLoading').classList.add('hidden');
+    if (currentSim) updateMap(currentSim);
+  } catch (err) {
+    console.warn('GeoJSON no disponible, marcadores de respaldo.', err);
+    $('mapLoading').classList.add('hidden');
+    drawFallbackMarkers();
+    if (currentSim) updateMap(currentSim);
+  }
+}
+
+function findDeptName(rawName) {
+  const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const normalized = norm(rawName);
+  return Object.keys(DEPARTMENTS).find(d => {
+    const dn = norm(d);
+    return dn === normalized || normalized.includes(dn) || dn.includes(normalized);
+  }) || null;
+}
+
+function drawFallbackMarkers() {
+  if (markersLayer) map.removeLayer(markersLayer);
+  markersLayer = L.layerGroup().addTo(map);
+  Object.entries(DEPARTMENTS).forEach(([name, d]) => {
+    const marker = L.circleMarker([d.lat, d.lng], {
+      radius: 11, fillColor: '#2e9e56', color: '#fff', weight: 2, fillOpacity: 0.85
+    }).addTo(markersLayer);
+    marker.bindPopup(`<strong>${name}</strong>`);
+    marker.on('click', () => { $('deptSelect').value = name; runSimulation(); });
+  });
+  map.setView([13.65, -88.9], 8);
+}
+
+function updateMap(results) {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0, optimal: 0 };
+  Object.values(results).forEach(r => counts[getSeverity(r.yield / r.baseYield)]++);
+
+  $('legendCounts').textContent =
+    `🔴 ${counts.critical} · 🟠 ${counts.high} · 🟡 ${counts.medium} · 🟢 ${counts.low} · 🌟 ${counts.optimal}`;
+  $('mapSummary').textContent =
+    counts.critical > 0 ? `${counts.critical} crítico${counts.critical > 1 ? 's' : ''}` :
+    counts.high > 0    ? `${counts.high} en riesgo alto` :
+    'Sin departamentos críticos';
+
+  if (!geoDataLoaded || !geoLayer) {
+    if (markersLayer) {
+      markersLayer.eachLayer(layer => {
+        const name = layer.getPopup().getContent().replace(/<[^>]*>/g, '').trim();
+        if (results[name]) {
+          const ratio = results[name].yield / results[name].baseYield;
+          layer.setStyle({ fillColor: severityColor(ratio) });
+        }
+      });
+    }
+    return;
+  }
+
+  geoLayer.eachLayer(layer => {
+    const rawName = layer.feature.properties.shapeName || layer.feature.properties.NAME_1 || '';
+    const dept = findDeptName(rawName);
+    if (dept && results[dept]) {
+      const r = results[dept];
+      const ratio = r.yield / r.baseYield;
+      const sev = SEVERITY_META[getSeverity(ratio)];
+      const isSelected = dept === $('deptSelect').value;
+      layer.setStyle({
+        fillColor: sev.color, fillOpacity: 0.85,
+        weight: isSelected ? 3 : 1.2,
+        color: isSelected ? '#0f766e' : '#ffffff'
+      });
+      layer.bindTooltip(
+        `<strong>${dept}</strong><br>${sev.icon} ${sev.label} · Δ ${r.delta >= 0 ? '+' : ''}${r.delta.toFixed(1)}%`,
+        { sticky: true, direction: 'top' }
+      );
+    }
+  });
+}
+
+/* =====================================================================
+   6. SIMULACIÓN
+   ===================================================================== */
+function runSimulation() {
+  if (simRunning) return;
+  simRunning = true;
+  const btn = $('runBtn');
+  const original = btn.textContent;
+  btn.disabled = true; btn.textContent = '⏳ Analizando…';
+
+  setTimeout(() => {
+    try {
+      const dept = $('deptSelect').value;
+      const crop = $('cropSelect').value;
+      const terrain = $('terrainSelect').value;
+      const seed = $('seedSelect').value;
+      const rainfall = $('rainfallSelect').value;
+      const pest = $('pestSelect').value;
+      const soil = $('soilSelect').value;
+      const irrigation = $('irrigationSelect').value;
+      const fertilizer = $('fertSelect').value;
+
+      const results = {};
+
+      Object.entries(DEPARTMENTS).forEach(([name, d]) => {
+        let baseYield = d.baseYield;
+        if (crop === 'frijol') baseYield = d.baseYield * 0.45;
+        if (crop === 'cafe') baseYield = 15;
+
+        let terrainFactor = TERRAIN_F[terrain];
+        if (crop === 'cafe') {
+          terrainFactor = terrain === 'mountainous' ? 1.10 : (terrain === 'hilly' ? 1.00 : 0.85);
+        }
+
+        let irrigationFactor = IRRIG_F[irrigation];
+        if (rainfall === 'deficit' && irrigation === 'none') irrigationFactor = 0.85;
+        if (rainfall === 'excess' && irrigation !== 'none') irrigationFactor = 0.95;
+
+        let y = baseYield * terrainFactor * SEED_F[seed] * RAIN_F[rainfall] *
+                PEST_F[pest] * SOIL_F[soil] * irrigationFactor * FERT_F[fertilizer];
+
+        if (crop === 'cafe' && terrain === 'flat') y *= 0.9;
+        if (rainfall === 'deficit') y *= (1 - d.rainRisk * 0.25);
+        if (rainfall === 'excess') y *= (1 - (1 - d.rainRisk) * 0.15);
+        if (pest === 'high') y *= (1 - (1 - d.soil) * 0.2);
+
+        // Vulnerabilidad regional diferenciada
+        y *= regionModifier(name, rainfall, pest, crop);
+        y = Math.max(0, y);
+
+        const area = d.area * (crop === 'cafe' ? 0.6 : (crop === 'frijol' ? 0.35 : 1));
+        const production = y * area;
+        const revenue = production * (PRICE[crop] || 20);
+
+        results[name] = {
+          yield: y, baseYield, area, production, revenue,
+          delta: ((y - baseYield) / baseYield) * 100
+        };
+      });
+
+      currentSim = results;
+      currentDept = dept;
+      currentCrop = crop;
+      currentParams = { terrain, seed, rainfall, pest, soil, irrigation, fertilizer };
+
+      updateMap(results);
+      updateKPIs(dept, crop, results[dept]);
+      updateAIInsights(dept, crop, currentParams, results[dept]);
+      updateCharts(dept, results, crop);
+      updateTable(results);
+      updateTraceability(dept);
+      updateTeaser(results);
+    } catch (err) {
+      console.error('Error en simulación:', err);
+    } finally {
+      btn.disabled = false; btn.textContent = original; simRunning = false;
+    }
+  }, 320);
+}
+
+/* =====================================================================
+   7. KPIs Y TEASER
+   ===================================================================== */
+function updateKPIs(dept, crop, r) {
+  if (!r) return;
+  const d = DEPARTMENTS[dept];
+  $('kpiYield').textContent = r.yield.toFixed(1);
+  $('kpiYieldSub').textContent = `qq/mz · ${crop === 'maiz' ? 'maíz' : crop === 'frijol' ? 'frijol' : 'café'}`;
+
+  const deltaEl = $('kpiDelta');
+  deltaEl.textContent = `${r.delta >= 0 ? '+' : ''}${r.delta.toFixed(1)}%`;
+  deltaEl.className = 'kpi-value ' + (r.delta >= 0 ? 'positive' : 'negative');
+  $('kpiDeltaSub').textContent = r.delta >= 0 ? 'Mejora vs. base' : 'Pérdida vs. base';
+
+  $('kpiProduction').textContent = formatNumber(r.production);
+  $('kpiProductionSub').textContent = `qq · ${formatNumber(d.area)} mz`;
+
+  $('kpiRevenue').textContent = '$' + formatNumber(r.revenue);
+  $('kpiRevenueSub').textContent = 'USD estimados';
+
+  document.querySelectorAll('.kpi').forEach(k => {
+    k.classList.remove('updated'); void k.offsetWidth; k.classList.add('updated');
+  });
+}
+
+function formatNumber(n) {
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + 'M';
+  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
+  return n.toFixed(0);
+}
+
+function updateTeaser(results) {
+  const groups = { critical: [], high: [], medium: [], low: [], optimal: [] };
+  Object.entries(results).forEach(([name, r]) => {
+    groups[getSeverity(r.yield / r.baseYield)].push(name);
+  });
+
+  let html = '';
+  if (groups.critical.length === 0 && groups.high.length === 0) {
+    html = `✅ <strong>Ningún departamento en estado crítico.</strong> El escenario mantiene condiciones ${groups.optimal.length > 0 ? 'favorables' : 'estables'} en la mayoría del territorio.`;
+  } else if (groups.critical.length === 1) {
+    html = `⚠️ <strong>1 departamento en estado crítico</strong> (${groups.critical[0]})` +
+           (groups.high.length > 0 ? ` y <strong>${groups.high.length}</strong> en riesgo alto.` : '.');
+  } else if (groups.critical.length > 1) {
+    html = `🚨 <strong>${groups.critical.length} departamentos en estado crítico</strong> (${groups.critical.slice(0,3).join(', ')}${groups.critical.length > 3 ? '…' : ''})` +
+           (groups.high.length > 0 ? ` y <strong>${groups.high.length}</strong> en riesgo alto.` : '.');
+  } else {
+    html = `🟠 <strong>${groups.high.length} departamentos en riesgo alto.</strong> La IA recomienda focalizar acciones en ellos.`;
+  }
+  $('teaserSummary').innerHTML = html;
+}
+
+/* =====================================================================
+   8. INSIGHTS
+   ===================================================================== */
+function updateAIInsights(dept, crop, params, r) {
+  const container = $('aiInsights');
+  if (!r) return;
+
+  const factors = {
+    'Terreno': TERRAIN_F[params.terrain], 'Semilla': SEED_F[params.seed],
+    'Lluvia': RAIN_F[params.rainfall], 'Plagas': PEST_F[params.pest],
+    'Suelo': SOIL_F[params.soil], 'Riego': IRRIG_F[params.irrigation],
+    'Fertilización': FERT_F[params.fertilizer]
+  };
+  const limiting = Object.entries(factors).sort((a, b) => a[1] - b[1])[0];
+
+  const insights = [];
+  if (r.delta < -15) {
+    insights.push({
+      tag: '⚠️ Alerta',
+      text: `Caída del <span class="highlight">${Math.abs(r.delta).toFixed(1)}%</span> en <strong>${crop === 'maiz' ? 'maíz' : crop === 'frijol' ? 'frijol' : 'café'}</strong> en <strong>${dept}</strong>. Factor limitante: <span class="highlight">${limiting[0].toLowerCase()}</span>.`
+    });
+  } else if (r.delta > 10) {
+    insights.push({
+      tag: '✅ Oportunidad',
+      text: `Aumento proyectado del <span class="highlight">${r.delta.toFixed(1)}%</span> en <strong>${dept}</strong>. Replicar en departamentos vecinos.`
+    });
+  } else {
+    insights.push({
+      tag: '📊 Estable',
+      text: `Rendimiento en <strong>${dept}</strong> cerca de la línea base (${r.delta >= 0 ? '+' : ''}${r.delta.toFixed(1)}%).`
+    });
+  }
+
+  const recs = {
+    'Lluvia': 'Riego suplementario o variedades de ciclo corto resistentes a sequía.',
+    'Plagas': 'Trampas inteligentes y visión artificial para detectar roya/broca tempranamente.',
+    'Semilla': 'Semilla certificada o híbrida adaptada a la zona.',
+    'Suelo': 'Enmiendas orgánicas y fertilización variable por sitio.',
+    'Terreno': 'Curvas de nivel y barreras vivas en laderas.',
+    'Riego': 'Optimizar lámina con sensores de humedad.',
+    'Fertilización': 'Ajustar dosis al análisis de suelo.'
+  };
+  insights.push({ tag: '💡 Recomendación', text: recs[limiting[0]] || 'Mantener monitoreo continuo.' });
+  insights.push({ tag: '🔗 Trazabilidad', text: `Lote en <strong>${dept}</strong> registrado con confianza IA del <span class="highlight">${(85 + Math.random() * 10).toFixed(0)}%</span>.` });
+
+  container.innerHTML = insights.map(i =>
+    `<div class="ai-insight"><span class="tag">${i.tag}</span>${i.text}</div>`
+  ).join('');
+
+  const conf = Math.min(99, Math.max(70, 94 + (r.delta > 0 ? 2 : -3) + Math.random() * 3));
+  $('aiConfidence').textContent = conf.toFixed(0) + '%';
+  $('confidenceBar').style.width = conf + '%';
+}
+
+/* =====================================================================
+   9. GRÁFICOS
+   ===================================================================== */
+function initCharts() {
+  charts.radar = new Chart($('radarChart').getContext('2d'), {
+    type: 'radar',
+    data: {
+      labels: ['Terreno', 'Semilla', 'Lluvia', 'Plagas', 'Suelo', 'Riego', 'Fertil.'],
+      datasets: [{
+        label: 'Efectividad', data: [1,1,1,1,1,1,1],
+        backgroundColor: 'rgba(46, 158, 86, 0.18)', borderColor: '#1b7a3d',
+        borderWidth: 2, pointBackgroundColor: '#1b7a3d', pointRadius: 2.5
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { r: { beginAtZero: true, max: 1.3, ticks: { display: false, stepSize: 0.3 },
+        pointLabels: { font: { size: 8.5, weight: '600' } }, grid: { color: '#e5efe8' } } },
+      plugins: { legend: { display: false } }
+    }
+  });
+
+  charts.bar = new Chart($('barChart').getContext('2d'), {
+    type: 'bar',
+    data: { labels: [], datasets: [
+      { label: 'Línea base', data: [], backgroundColor: '#d1e7d8', borderRadius: 3 },
+      { label: 'Simulado',   data: [], backgroundColor: '#2e9e56', borderRadius: 3 }
+    ]},
+    options: {
+      responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+      scales: {
+        x: { beginAtZero: true, ticks: { font: { size: 9 } }, grid: { color: '#eef2ef' } },
+        y: { ticks: { font: { size: 8.5 } }, grid: { display: false } }
+      },
+      plugins: { legend: { labels: { boxWidth: 10, font: { size: 9 } } } }
+    }
+  });
+
+  charts.doughnut = new Chart($('doughnutChart').getContext('2d'), {
+    type: 'doughnut',
+    data: { labels: ['Clima', 'Plagas', 'Suelo', 'Manejo'],
+      datasets: [{ data: [25,25,25,25],
+        backgroundColor: ['#f59e0b', '#b91c1c', '#a16207', '#1d4ed8'], borderWidth: 0 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '65%',
+      plugins: { legend: { position: 'right', labels: { boxWidth: 8, font: { size: 8 } } } }
+    }
+  });
+}
+
+function updateCharts(dept, results, crop) {
+  const p = currentParams;
+  charts.radar.data.datasets[0].data = [
+    TERRAIN_F[p.terrain], SEED_F[p.seed], RAIN_F[p.rainfall],
+    PEST_F[p.pest], SOIL_F[p.soil], IRRIG_F[p.irrigation], FERT_F[p.fertilizer]
+  ];
+  charts.radar.update();
+
+  const sorted = Object.entries(results).sort((a,b) => b[1].yield - a[1].yield).slice(0, 10);
+  charts.bar.data.labels = sorted.map(([name]) => name.length > 12 ? name.slice(0,10) + '…' : name);
+  charts.bar.data.datasets[0].data = sorted.map(([,r]) => r.baseYield);
+  charts.bar.data.datasets[1].data = sorted.map(([,r]) => r.yield);
+  charts.bar.data.datasets[1].backgroundColor = sorted.map(([,r]) => severityColor(r.yield / r.baseYield));
+  charts.bar.update();
+
+  const climateRisk = p.rainfall === 'deficit' ? 45 : p.rainfall === 'excess' ? 35 : 15;
+  const pestRisk = p.pest === 'high' ? 35 : p.pest === 'medium' ? 20 : 8;
+  const soilRisk = p.soil === 'degraded' ? 30 : p.soil === 'average' ? 15 : 8;
+  const managementRisk = (p.irrigation === 'none' ? 20 : 8) + (p.fertilizer === 'none' ? 15 : 5);
+  const total = climateRisk + pestRisk + soilRisk + managementRisk;
+  charts.doughnut.data.datasets[0].data = [
+    (climateRisk/total)*100, (pestRisk/total)*100,
+    (soilRisk/total)*100, (managementRisk/total)*100
+  ].map(v => +v.toFixed(1));
+  charts.doughnut.update();
+}
+
+/* =====================================================================
+   10. TABLA
+   ===================================================================== */
+function updateTable(results) {
+  const tbody = document.querySelector('#dataTable tbody');
+  tbody.innerHTML = Object.entries(results)
+    .sort((a,b) => b[1].yield - a[1].yield)
+    .map(([name, r]) => {
+      const d = DEPARTMENTS[name];
+      const ratio = r.yield / r.baseYield;
+      const sev = SEVERITY_META[getSeverity(ratio)];
+      const deltaClass = r.delta >= 0 ? 'positive' : 'negative';
+      return `<tr>
+        <td><strong>${name}</strong></td>
+        <td class="num">${formatNumber(d.area)}</td>
+        <td class="num">${r.baseYield.toFixed(1)}</td>
+        <td class="num"><strong>${r.yield.toFixed(1)}</strong></td>
+        <td class="num ${deltaClass}">${r.delta >= 0 ? '+' : ''}${r.delta.toFixed(1)}%</td>
+        <td><span class="badge-risk" style="background:${sev.color};">${sev.label}</span></td>
+      </tr>`;
+    }).join('');
+}
+
+/* =====================================================================
+   11. TRAZABILIDAD
+   ===================================================================== */
+function updateTraceability(dept) {
+  const crop = $('cropSelect').value;
+  const prefix = crop === 'maiz' ? 'MAIZ' : crop === 'frijol' ? 'FRIJ' : 'CAFE';
+  const lot = `SV-${prefix}-2025-${String(Math.floor(Math.random() * 9000) + 1000)}`;
+  $('lotId').textContent = lot;
+  $('lotOrigin').textContent = `Origen: ${dept}`;
+}
+
+/* =====================================================================
+   12. ANÁLISIS — RENDER DE PESTAÑAS
+   ===================================================================== */
+function renderAnalysis() {
+  if (!currentSim || !currentParams) return;
+  const dept = currentDept;
+  const crop = currentCrop;
+  const params = currentParams;
+  const cropName = crop === 'maiz' ? 'maíz' : crop === 'frijol' ? 'frijol' : 'café';
+
+  // Grupos por severidad
+  const groups = { critical: [], high: [], medium: [], low: [], optimal: [] };
+  Object.entries(currentSim).forEach(([name, r]) => {
+    groups[getSeverity(r.yield / r.baseYield)].push({ name, ...r, ratio: r.yield / r.baseYield });
+  });
+
+  /* -------- Tab 1: Metodología -------- */
+  $('tab-method').innerHTML = `
+    <p style="margin-bottom:12px;">Esta simulación integra <strong>series históricas de producción</strong>, <strong>datos climáticos</strong>, <strong>propiedades del suelo</strong>, <strong>vulnerabilidad regional</strong> y <strong>presión de plagas</strong> para estimar el impacto de distintos escenarios en los 14 departamentos.</p>
+    <h3>Capas de la IA</h3>
+    <ul>
+      <li><span style="display:inline-block;background:#e0f2fe;color:#0369a1;font-size:0.65rem;font-weight:700;padding:2px 8px;border-radius:4px;margin-right:6px;text-transform:uppercase;">Predictiva</span> Modelos de regresión y redes neuronales estiman rendimiento esperado y detectan desviaciones con días de anticipación.</li>
+      <li><span style="display:inline-block;background:#e0f2fe;color:#0369a1;font-size:0.65rem;font-weight:700;padding:2px 8px;border-radius:4px;margin-right:6px;text-transform:uppercase;">Diagnóstica</span> Algoritmos de atribución identifican qué factor explica la mayor parte de la pérdida o ganancia.</li>
+      <li><span style="display:inline-block;background:#e0f2fe;color:#0369a1;font-size:0.65rem;font-weight:700;padding:2px 8px;border-radius:4px;margin-right:6px;text-transform:uppercase;">Prescriptiva</span> Genera recomendaciones accionables: cambio de variedad, riego suplementario, control focalizado o ajuste de fertilización.</li>
+    </ul>
+    <h3>Vulnerabilidad regional</h3>
+    <p>Cada departamento pertenece a una o varias regiones (Costa, Montaña, Cafetalera, Planicie central). La IA aplica <strong>penalizaciones específicas</strong> según el escenario: sequías afectan más a la costa; exceso de lluvia golpea más a la montaña; plagas dañan más a la zona cafetalera con roya/broca.</p>
+    <h3>Escala de severidad</h3>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+      ${Object.values(SEVERITY_META).map(s =>
+        `<span style="background:${s.color};color:#fff;padding:3px 10px;border-radius:10px;font-size:0.72rem;font-weight:700;">${s.icon} ${s.label}</span>`
+      ).join('')}
+    </div>
+    <p style="margin-top:10px;font-size:0.78rem;color:#5b6e60;">Umbrales: Crítico &lt;55% · Alto 55-75% · Medio 75-90% · Bajo 90-105% · Óptimo ≥105% del rendimiento base.</p>
+  `;
+
+  /* -------- Tab 2: Alertas por severidad -------- */
+  let alertHtml = `<p style="margin-bottom:12px;">Distribución de los <strong>14 departamentos</strong> según el escenario <em>${cropName}</em> en <em>${dept}</em>. Cambiar los parámetros redistribuye la severidad.</p>`;
+  ['critical', 'high', 'medium', 'low', 'optimal'].forEach(key => {
+    if (groups[key].length === 0) return;
+    const meta = SEVERITY_META[key];
+    alertHtml += `
+      <div class="severity-group">
+        <div class="severity-header" style="background:${meta.bg};color:${meta.color};">
+          <span>${meta.icon} ${meta.label}</span>
+          <span>${groups[key].length} departamento${groups[key].length > 1 ? 's' : ''}</span>
+        </div>
+        <div class="severity-list">
+          ${groups[key].sort((a,b) => a.delta - b.delta).map(d =>
+            `<span class="severity-chip" style="background:${meta.bg};color:${meta.color};border-color:${meta.color};">${d.name} (${d.delta >= 0 ? '+' : ''}${d.delta.toFixed(0)}%)</span>`
+          ).join('')}
+        </div>
+      </div>
+    `;
+  });
+  $('tab-severity').innerHTML = alertHtml;
+
+  /* -------- Tab 3: Análisis regional -------- */
+  let regionHtml = `<p style="margin-bottom:12px;">Comparación de rendimiento y variación promedio por región agroecológica. Las regiones se solapan parcialmente (un depto puede estar en dos).</p>`;
+  Object.entries(REGIONS_DEF).forEach(([key, reg]) => {
+    const items = reg.depts.map(n => currentSim[n]).filter(Boolean);
+    const avgYield = items.reduce((s, r) => s + r.yield, 0) / items.length;
+    const avgBase  = items.reduce((s, r) => s + r.baseYield, 0) / items.length;
+    const avgDelta = ((avgYield - avgBase) / avgBase) * 100;
+    const sev = SEVERITY_META[getSeverity(avgYield / avgBase)];
+    const color = avgDelta >= 0 ? '#166534' : (avgDelta < -30 ? '#991b1b' : avgDelta < -15 ? '#b45309' : '#92400e');
+    regionHtml += `
+      <div class="region-card" style="border-left: 4px solid ${reg.color};">
+        <div class="region-header">
+          <div class="region-name" style="color:${reg.color};">${reg.icon} ${reg.label}</div>
+          <div class="region-delta" style="color:${color};">${avgDelta >= 0 ? '+' : ''}${avgDelta.toFixed(1)}%</div>
+        </div>
+        <div class="region-meta">
+          ${items.length} departamento${items.length > 1 ? 's' : ''} · Rend. promedio: <strong>${avgYield.toFixed(1)} qq/mz</strong> · Severidad: <strong style="color:${sev.color};">${sev.label}</strong>
+        </div>
+      </div>
+    `;
+  });
+  $('tab-regional').innerHTML = regionHtml;
+
+  /* -------- Tab 4: Recomendaciones -------- */
+  const factorEntries = [
+    ['Lluvia', RAIN_F[params.rainfall], 'Riego suplementario o variedades de ciclo corto resistentes a sequía.'],
+    ['Plagas', PEST_F[params.pest], 'Trampas inteligentes y visión artificial para detectar roya/broca; control biológico focalizado.'],
+    ['Semilla', SEED_F[params.seed], 'Migrar a semilla certificada o híbrida adaptada; cruzar ensayos varietales con el historial de cada parcela.'],
+    ['Suelo', SOIL_F[params.soil], 'Enmiendas orgánicas y fertilización variable por sitio con mapas digitales de CENTA.'],
+    ['Terreno', TERRAIN_F[params.terrain], 'Curvas de nivel, barreras vivas y modelos de erosión en laderas.'],
+    ['Riego', IRRIG_F[params.irrigation], 'Sensores de humedad y predicción meteorológica para optimizar la lámina.'],
+    ['Fertilización', FERT_F[params.fertilizer], 'Ajustar dosis a la demanda del cultivo y al análisis de suelo.']
+  ].sort((a,b) => a[1] - b[1]);
+
+  let recsHtml = `<p style="margin-bottom:12px;">Recomendaciones priorizadas según los factores más limitantes del escenario actual. La IA ordena por <strong>impacto negativo</strong> (menor a mayor efectividad).</p>`;
+  factorEntries.forEach(([name, val, rec], i) => {
+    const severity = val < 0.7 ? 'critical' : val < 0.85 ? 'high' : val < 1.0 ? 'medium' : 'low';
+    const meta = SEVERITY_META[severity];
+    recsHtml += `
+      <div class="rec-card">
+        <div class="rec-title">${i + 1}. ${name} · efectividad ${(val * 100).toFixed(0)}% <span style="float:right;color:${meta.color};">${meta.label}</span></div>
+        <div>${rec}</div>
+      </div>
+    `;
+  });
+  const criticalDepts = groups.critical.map(d => d.name);
+  if (criticalDepts.length > 0) {
+    recsHtml += `<div class="rec-card" style="border-left-color:#b91c1c;background:linear-gradient(135deg,#fef2f2,#fee2e2);">
+      <div class="rec-title" style="color:#b91c1c;">🚨 Acción prioritaria</div>
+      <div>Intervención focalizada en: <strong>${criticalDepts.join(', ')}</strong>. La IA sugiere reasignar recursos de asistencia técnica y semilla mejorada a estos departamentos primero.</div>
+    </div>`;
+  }
+  $('tab-recs').innerHTML = recsHtml;
+
+  /* -------- Tab 5: Trazabilidad extendida -------- */
+  const lotPrefix = crop === 'maiz' ? 'MAIZ' : crop === 'frijol' ? 'FRIJ' : 'CAFE';
+  const lotId = `SV-${lotPrefix}-2025-${String(Math.floor(Math.random() * 9000) + 1000)}`;
+  const conf = $('aiConfidence').textContent;
+  $('tab-trace').innerHTML = `
+    <p style="margin-bottom:12px;">Cadena de trazabilidad verificada por IA para un lote de <strong>${cropName}</strong> originario de <strong>${dept}</strong>.</p>
+    <div style="background:#f8fbf9;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:14px;">
+      <div style="font-family:monospace;font-size:0.9rem;font-weight:700;color:var(--green);">${lotId}</div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">Origen: ${dept} · Confianza IA: <strong>${conf}</strong></div>
+    </div>
+    <div class="trace-timeline">
+      <div class="trace-item done">
+        <div class="trace-item-title">🌱 Finca de origen</div>
+        <div class="trace-item-detail">Geocerca verificada · ${dept} · Registro de siembra y manejo</div>
+      </div>
+      <div class="trace-item done">
+        <div class="trace-item-title">📦 Centro de acopio</div>
+        <div class="trace-item-detail">Recepción con pesaje digital · Código QR vinculado</div>
+      </div>
+      <div class="trace-item done">
+        <div class="trace-item-title">🏭 Procesamiento</div>
+        <div class="trace-item-detail">Control de calidad por visión artificial · ${cropName}</div>
+      </div>
+      <div class="trace-item">
+        <div class="trace-item-title">🚚 Distribución</div>
+        <div class="trace-item-detail">En tránsito · Geocerca activa · Sensor IoT conectado</div>
+      </div>
+      <div class="trace-item">
+        <div class="trace-item-title">🛒 Mercado final</div>
+        <div class="trace-item-detail">Pendiente de recepción · Estimado en 2 días</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
+      <span style="display:inline-flex;align-items:center;gap:4px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:3px 9px;border-radius:6px;font-size:0.7rem;font-weight:600;">✅ Calidad: 98%</span>
+      <span style="display:inline-flex;align-items:center;gap:4px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:3px 9px;border-radius:6px;font-size:0.7rem;font-weight:600;">📍 Geocerca OK</span>
+      <span style="display:inline-flex;align-items:center;gap:4px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:3px 9px;border-radius:6px;font-size:0.7rem;font-weight:600;">⏱️ En cadena: 12 días</span>
+    </div>
+  `;
+}
+
+/* =====================================================================
+   13. EVENTOS
+   ===================================================================== */
+function bindEvents() {
+  $('runBtn').addEventListener('click', runSimulation);
+  $('resetBtn').addEventListener('click', () => {
+    $('deptSelect').value = 'Ahuachapán';
+    $('cropSelect').value = 'maiz';
+    $('terrainSelect').value = 'hilly';
+    $('seedSelect').value = 'hybrid';
+    $('rainfallSelect').value = 'normal';
+    $('pestSelect').value = 'medium';
+    $('soilSelect').value = 'average';
+    $('irrigationSelect').value = 'none';
+    $('fertSelect').value = 'optimal';
+    runSimulation();
+  });
+
+  document.querySelectorAll('.btn-scenario').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const s = btn.dataset.scenario;
+      if (s === 'drought') {
+        $('rainfallSelect').value = 'deficit';
+        $('irrigationSelect').value = 'none';
+        $('seedSelect').value = 'criolla';
+        $('pestSelect').value = 'high';
+      } else if (s === 'pest') {
+        $('pestSelect').value = 'high';
+        $('rainfallSelect').value = 'excess';
+        $('soilSelect').value = 'degraded';
+      } else if (s === 'optimal') {
+        $('rainfallSelect').value = 'normal';
+        $('irrigationSelect').value = 'supplemental';
+        $('seedSelect').value = 'hybrid';
+        $('pestSelect').value = 'low';
+        $('soilSelect').value = 'fertile';
+        $('fertSelect').value = 'optimal';
+      }
+      runSimulation();
+    });
+  });
+
+  $('deptSelect').addEventListener('change', () => {
+    if (currentSim) updateMap(currentSim);
+  });
+}
+</script>
+</body>
+</html>
